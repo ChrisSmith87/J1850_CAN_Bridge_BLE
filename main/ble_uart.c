@@ -93,8 +93,10 @@ static int on_gap(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_ENC_CHANGE:
         if (ev->enc_change.status == 0 && ble_gap_conn_find(ev->enc_change.conn_handle, &desc) == 0)
             atomic_store(&s_authed, desc.sec_state.encrypted && desc.sec_state.authenticated);
+        else if (ev->enc_change.status == BLE_HS_ETIMEOUT)
+            ESP_LOGW(TAG, "pairing timed out: disconnect, connect again and enter the PIN within 30 s");
         else
-            ESP_LOGW(TAG, "pairing failed (%d): wrong PIN?", ev->enc_change.status);
+            ESP_LOGW(TAG, "pairing failed (%d): wrong PIN or cancelled?", ev->enc_change.status);
         return 0;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING:                           /* the phone forgot us: pair again */

@@ -2,7 +2,7 @@
 
 C5 Corvette J1850 VPW to CAN bridge for an AIM MXG, set up from a phone. You choose the channels to read, watch them live, and record data logs on the board. It runs on the bridge board (ESP32-WROOM-32E-N8 + STM32G031K8), like `J1850_CAN_Bridge_ESP32`, with the same pins (`main/board.h`).
 
-**Status: builds and passes the PC tests. Not yet run on the board, a phone or the car.**
+**Status (2026-12-29): runs on the board in the car, ignition on and engine off.** Live PCM data, CAN output without errors, and Bluetooth pairing and commands from a phone (Bluefruit Connect) work. Not tested yet: a running engine, data logs, and long Bluetooth connections.
 
 ## Connect from an iPhone
 1. Power the board and open the serial console on J3 (115200 baud). At start it prints the Wi-Fi password and Bluetooth PIN. Both are made up on the first start and kept. Type `pin` to see them again.
@@ -10,8 +10,15 @@ C5 Corvette J1850 VPW to CAN bridge for an AIM MXG, set up from a phone. You cho
 3. Open **http://192.168.4.1** in Safari.
 
 Safari cannot use Bluetooth, which is why the page comes over Wi-Fi. Bluetooth works for:
-- **Any phone:** a Bluetooth serial app that supports the Nordic UART Service, with the text commands below. Pair with the PIN.
+- **Any phone:** a Bluetooth serial app that supports the Nordic UART Service, with the text commands below. Pair with the PIN. Apps that only support HM-10 modules (service FFE0) do not work.
 - **Android, Windows, Mac:** `web/index.html` opened in Chrome or Edge.
+
+### Bluetooth with Bluefruit Connect
+1. Connect to **C5 Bridge** in the app, not in the phone's Bluetooth settings.
+2. Enter the PIN when the phone asks, **within about 30 seconds**. The phone remembers the pairing.
+3. Open **UART** and send `status`. The reply starts with `st,`. `live 1` streams values, `live 0` stops them.
+
+If nothing comes back, pairing did not finish: the board ignores everything until it does. Disconnect, forget **C5 Bridge** in the phone's Bluetooth settings, and connect again. The console prints `Bluetooth connected` once the PIN is accepted.
 
 ## Channels
 | Setting | What it does |
@@ -21,7 +28,7 @@ Safari cannot use Bluetooth, which is why the page comes over Wi-Fi. Bluetooth w
 | Fast | PCM channels are packed into DPIDs and updated every cycle |
 
 - Changes take effect, and are saved, when you press **Apply**. Values drop out for a second or two while the DPIDs are defined again.
-- A DPID holds 6 bytes and there are at most 6. Only FE and FD have been used on the car. More DPIDs mean fewer updates: in the simulation about 13 a second for the standard set (2 DPIDs) and 7 with everything on (6 DPIDs).
+- A DPID holds 6 bytes and there are at most 6. Only FE and FD have been used on the car. More DPIDs mean fewer updates: in the simulation about 13 a second for the standard set (2 DPIDs; 5 to 6 on the car) and 7 with everything on (6 DPIDs).
 - Fast channels that do not fit, or that the PCM refuses in a DPID, are polled one at a time.
 - Six custom channels take any PCM PID (hex, 1 or 2 bytes) and are sent raw. **Scan** lists the Mode 22 PIDs the PCM answers.
 - "Not tried on the car yet" marks PIDs taken from the OBD-II standard or from notes for other C5s.
