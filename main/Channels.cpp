@@ -38,7 +38,7 @@ const Info INFO[COUNT] = {
   {"c4",     "Custom 4",              "raw",  PCM,     0,      1, OFF,  false, 1,         0,      0, 0, 2000},
   {"c5",     "Custom 5",              "raw",  PCM,     0,      1, OFF,  false, 1,         0,      0, 0, 2000},
   {"c6",     "Custom 6",              "raw",  PCM,     0,      1, OFF,  false, 1,         0,      0, 0, 2000},
-  {"wheels", "Wheel speeds FL/FR/RL/RR", "km/h", ABS,  0x20,   4, FAST, true,  1,         0,      0, 0, 2000},
+  {"wheels", "Wheel speeds LF/RF/LR/RR", "km/h", ABS,  0x20,   4, FAST, true,  1,         0,      0, 0, 2000},
   {"steer",  "Steering angle",        "deg",  ABS,     0x40,   2, FAST, true,  0.25f,     0,      0, 1, 2000},
   {"brake",  "Brake pedal",           "%",    ABS,     0x41,   1, FAST, true,  1,         0,      0, 1, 2000},
   {"oilt",   "Oil temp",              "C",    CLUSTER, 0x12,   1, SLOW, true,  1,         -40,    0, 0, 5000},

@@ -166,7 +166,7 @@ bool Store::csv(uint32_t id, uint8_t* b, Out out, void* ctx) const {
       k = snprintf(l, sizeof l, "Time (s)");
       for (uint8_t i = 0; i < COUNT; i++) {
         if (!masked(h.mask, i)) continue;
-        if (i == WHEELS) k += snprintf(l + k, sizeof l - k, ",Wheel FL (km/h),Wheel FR (km/h),Wheel RL (km/h),Wheel RR (km/h)");
+        if (i == WHEELS) k += snprintf(l + k, sizeof l - k, ",Wheel LF (km/h),Wheel RF (km/h),Wheel LR (km/h),Wheel RR (km/h)");
         else if (isCustom(i)) k += snprintf(l + k, sizeof l - k, ",%s PID %04X (raw)", INFO[i].name, h.custom[i - C1]);
         else k += snprintf(l + k, sizeof l - k, ",%s (%s)", INFO[i].name, INFO[i].unit);
         if (k > sizeof l - 100) { if (!out(ctx, l, k)) return true; k = 0; }

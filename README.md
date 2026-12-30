@@ -23,7 +23,7 @@ If nothing comes back, pairing did not finish: the board ignores everything unti
 ## Channels
 | Setting | What it does |
 |---|---|
-| Off | Not requested. Its CAN bytes are 0 and its valid bit is 0 |
+| Off | Not requested. Its CAN bytes are 0 |
 | 1 Hz | Asked for on its own about once a second. Good for temperatures |
 | Fast | PCM channels are packed into DPIDs and updated every cycle |
 
@@ -46,7 +46,7 @@ The bridge can only send read requests to the car. No command can send anything 
 | 0x606, 0x607 | Custom 1-3, Custom 4-6 (16 bits each) |
 | 0x608 | Status: channels on, DPID state, update rate, flags |
 
-An empty channel is raw 0, so those with an offset read their lowest value (temperatures -40, fuel trims -100). Use the valid bits to tell.
+An empty channel is raw 0, so those with an offset read their lowest value (temperatures -40, fuel trims -100). The frames also carry a valid bit per channel, but `c5_ble.dbc` leaves these out.
 
 ## Data logs
 - Ten rows a second with every channel that is on, stored in 6 MB of the board's flash. That is roughly 4 hours with the standard set; then the oldest logs are overwritten.
