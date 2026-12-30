@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C5 Bridge channels</title>
+<style>
+:root{--bg:#f4f5f3;--card:#fff;--ink:#1c211e;--dim:#66706a;--line:#d9ddd9;--acc:#a3271f;--on:#1c211e;--onink:#fff;--warn:#8a5a00}
+@media(prefers-color-scheme:dark){:root{--bg:#151917;--card:#1e2421;--ink:#e8ece9;--dim:#98a39c;--line:#343c37;--acc:#e8695f;--on:#e8ece9;--onink:#151917;--warn:#e0ae4d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding-bottom:88px}
+main,header{max-width:760px;margin:auto;padding:12px 16px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+h1{font-size:1.25rem;margin:0;flex:1}
+h2{font-size:1rem;margin:24px 0 6px}
+button{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+@media(prefers-color-scheme:dark){button.go{color:#151917}}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#msg{min-height:1.5em;color:var(--dim)} #msg.bad{color:var(--acc)}
+.row{display:grid;grid-template-columns:1fr 7.5em auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.row small{color:var(--dim);display:block}
+.val{font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{position:relative;padding:8px 11px;cursor:pointer;background:var(--card)}
+.seg label+label{border-left:1px solid var(--line)}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label:has(:checked){background:var(--on);color:var(--onink)}
+.seg label:has(:focus-visible){outline:3px solid var(--acc);outline-offset:-3px}
+.pid{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--dim)}
+input[type=text],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:6em}
+footer{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line)}
+footer>div{max-width:760px;margin:auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#plan{flex:1;min-width:12em;color:var(--dim)} .warn{color:var(--warn)}
+.logbar,.log{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 0}
+.log{border-top:1px solid var(--line)} .log a{color:var(--acc);padding:8px 0} .auto{display:block;padding:4px 0 10px}
+pre{white-space:pre-wrap;max-height:16em;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:.85rem}
+@media(max-width:520px){.row{grid-template-columns:1fr auto}.seg{grid-column:1/-1}.seg label{flex:1;text-align:center}}
+</style>
+</head>
+<body>
+<header><h1>C5 Bridge channels</h1><button id="connect" class="go">Connect</button></header>
+<main>
+<div id="msg" role="status"></div>
+<div id="state"></div>
+<section id="logbox" hidden>
+<h2>Data logs</h2>
+<div class="logbar"><span id="lognow"></span><button id="rec">Start log</button></div>
+<label class="auto"><input type="checkbox" id="auto"> Log by itself while the engine runs</label>
+<div id="logs"></div>
+<button id="clear">Clear all logs</button>
+</section>
+<div id="list"></div>
+<section id="scanbox" hidden>
+<h2>Find PIDs for custom channels</h2>
+<p>Asks the PCM for each Mode 22 PID in the range and lists the ones it answers. The other channels pause meanwhile.</p>
+<label>From <input type="text" id="s1" value="1100"></label> <label>to <input type="text" id="s2" value="13FF"></label>
+<button id="scan">Scan</button> <button id="stop">Stop</button>
+<pre id="hits" hidden></pre>
+</section>
+</main>
+<footer id="bar" hidden><div><span id="plan"></span><button id="defaults">Standard set</button><button id="cancel">Undo</button><button id="apply" class="go">Apply</button></div></footer>
+<script>
+const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const $=i=>document.getElementById(i),GROUPS=[['Engine',['rpm','speed','tps','ect','map','maf','iat','load','spark','knock','pedal']],['Fuel and O2',['fuel','stft1','ltft1','stft2','ltft2','o2b1s1','o2b2s1','o2b1s2','o2b2s2']],['Drivetrain and electrical',['trans','oilp','oilt','batt']],['Chassis',['wheels','steer','brake']],['Custom PCM PIDs',['c1','c2','c3','c4','c5','c6']]];
+const WIFI=location.protocol==='http:'&&location.host!=='';   // opened from the bridge itself
+let dev,rx,ws,write,buf='',ch={},queue=Promise.resolve(),open=false,logs=[],logging='0',retry;
+const say=(t,bad)=>{$('msg').textContent=t;$('msg').className=bad?'bad':''};
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+function send(line){
+  const job=queue.then(()=>{if(!open)throw new Error('not connected');return write(line+'\n')});
+  queue=job.catch(()=>{});
+  return job.catch(e=>say('Could not send: '+e.message,true));
+}
+async function opened(){open=true;say('Connected');$('connect').textContent='Disconnect';await send('time '+Math.floor(Date.now()/1000));await send('live 1');send('logs')}
+function wifi(){
+  clearTimeout(retry);
+  if(ws&&ws.readyState<2)return;
+  say('Connecting…');
+  const w=ws=new WebSocket('ws://'+location.host+'/ws');
+  write=async s=>w.send(s);
+  w.onopen=()=>{w.send('\nlist\n');opened()};
+  w.onmessage=e=>got(e.data);
+  w.onclose=()=>{if(ws!==w)return;closed();say('Connection lost. Trying again…',true);retry=setTimeout(wifi,2000)};
+}
+async function connect(){
+  if(!navigator.bluetooth){say('This browser has no Bluetooth. Join the “C5 Bridge” Wi-Fi network and open http://192.168.4.1 instead.',true);return}
+  try{
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:[NUS]}]});
+    dev.ongattserverdisconnected=()=>{closed();say('Disconnected.')};
+    say('Connecting…');
+    const s=await(await dev.gatt.connect()).getPrimaryService(NUS);
+    rx=await s.getCharacteristic(RX);
+    const tx=await s.getCharacteristic(TX);
+    tx.oncharacteristicvaluechanged=e=>got(new TextDecoder().decode(e.target.value));
+    await tx.startNotifications();
+    write=async s=>{const d=new TextEncoder().encode(s);for(let i=0;i<d.length;i+=20)await rx.writeValueWithResponse(d.slice(i,i+20))};
+    say('Pairing. Enter the PIN if your device asks for it…');
+    // The first write is refused until pairing is done, so keep trying for a minute.
+    for(let t0=Date.now();;){
+      try{await write('\nlist\n');break}
+      catch(e){if(!dev.gatt.connected||Date.now()-t0>60000)throw new Error('pairing did not finish. Check the PIN');await new Promise(r=>setTimeout(r,1500))}
+    }
+    opened();
+  }catch(e){if(e.name==='NotFoundError')say('No device chosen.');else{say('Could not connect: '+e.message,true);if(dev&&dev.gatt.connected)dev.gatt.disconnect()}}
+}
+function closed(){open=false;buf='';$('connect').textContent='Connect';$('bar').hidden=true;$('scanbox').hidden=$('logbox').hidden=true;$('state').textContent='';document.querySelectorAll('#list input,#list select').forEach(e=>e.disabled=true);document.querySelectorAll('.val').forEach(e=>e.textContent='')}
+function got(t){buf+=t;let i;while((i=buf.indexOf('\n'))>=0){line(buf.slice(0,i));buf=buf.slice(i+1)}}
+const pairs=a=>Object.fromEntries(a.map(x=>{const i=x.indexOf('=');return[x.slice(0,i),x.slice(i+1)]}));
+function line(l){
+  const f=l.split(',');
+  if(f[0]==='ch'){const c={key:f[1],src:f[2],mode:f[3],pid:f[4],len:f[5],kind:f[6],name:f[7],unit:f[8]};ch[c.key]=c;if($('r-'+c.key))show(c)}
+  else if(f[0]==='end'){if(!$('list').children.length)draw();Object.values(ch).forEach(show);document.querySelectorAll('#list input,#list select').forEach(e=>e.disabled=false);$('bar').hidden=$('scanbox').hidden=$('logbox').hidden=false}
+  else if(f[0]==='plan'){const p=pairs(f.slice(1)),n=p.nofit?p.nofit.split('|'):[];
+    $('apply').disabled=$('cancel').disabled=p.unsaved==='0';
+    $('plan').className=n.length?'warn':'';
+    $('plan').textContent=(p.unsaved==='1'?'Not applied yet. ':'')+p.dpids+' of 6 DPIDs used. '+(n.length?'No room for '+n.map(k=>ch[k]?ch[k].name:k).join(', ')+': polled one at a time.':'Fewer DPIDs update faster.')}
+  else if(f[0]==='v'){for(const[k,v]of Object.entries(pairs(f.slice(1)))){const e=$('v-'+k);if(e)e.textContent=v==='-'?'no data':v==='!'?'not supported':v+' '+ch[k].unit}}
+  else if(f[0]==='log')logs.push({id:f[1],start:+f[2],sec:+f[3],now:f[4]==='1'})
+  else if(f[0]==='logend'){showLogs(logs);logs=[]}
+  else if(f[0]==='st'){const s=pairs(f.slice(1));
+    if(s.log!==logging){logging=s.log;send('logs')}
+    $('rec').textContent=logging==='0'?'Start log':'Stop log';$('auto').checked=s.logauto==='1';
+    $('lognow').textContent=logging==='0'?'Not logging':'Logging, '+span(+s.logsec);
+    $('state').textContent=s.stm32==='0'?'The J1850 chip on the board is not answering.':s.scan==='1'?'Scanning…':s.bus==='0'?'Nothing heard from the car. Is the ignition on?':s.dpid==='RUN'&&s.polling==='0'?'Running, '+s.rate+' updates a second.':s.dpid==='NONE'?'Running without DPIDs.':s.polling==='1'?'DPIDs are not running; polling one at a time (slower).':'Starting…'}
+  else if(f[0]==='scan'){const h=$('hits');h.hidden=false;if(f[1]==='hit')h.textContent+=f[2]+'  '+f[3]+'\n';else if(f[1]!=='at')h.textContent+='Scan '+f[1]+' at '+f[2]+', '+f[3]+'\n'}
+  else if(l.startsWith('err ')){say(l.slice(4),true);send('list')}
+  else if(l.startsWith('ok saved')){say('Saved. The bridge is restarting its requests.');document.querySelectorAll('.val').forEach(e=>e.textContent='');send('list')}
+}
+const span=s=>s<60?s+' s':s<3600?Math.floor(s/60)+' min '+s%60+' s':Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min';
+const two=n=>String(n).padStart(2,'0');
+function showLogs(a){
+  $('clear').hidden=!a.length;
+  $('logs').replaceChildren(...a.map(l=>{
+    const d=l.start?new Date(l.start*1000):null,name=d?`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`:'';
+    const text=(d?d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'Log '+l.id+' (no date)')+' · '+(l.now?'still running':span(l.sec));
+    return el('div',{className:'log'},text,WIFI?el('a',{href:`/log?id=${l.id}&name=${name}`,textContent:'Download CSV'}):'');
+  }));
+  if(!WIFI&&a.length)$('logs').append(el('small',{textContent:'To download logs, join the “C5 Bridge” Wi-Fi network and open http://192.168.4.1.'}));
+}
+function draw(){
+  for(const[t,keys]of GROUPS){$('list').append(el('h2',{textContent:t}));for(const k of keys){const c=ch[k];if(!c)continue;
+    const seg=el('div',{className:'seg'});seg.setAttribute('role','radiogroup');seg.setAttribute('aria-label',c.name);
+    for(const[m,n]of[['off','Off'],['slow','1 Hz'],['fast','Fast']])seg.append(el('label',{},el('input',{type:'radio',name:'m-'+k,value:m,onchange:()=>change(k)}),n));
+    const r=el('div',{className:'row',id:'r-'+k},el('div',{},c.name,c.kind==='untested'?el('small',{textContent:'not tried on the car yet'}):''),el('div',{className:'val',id:'v-'+k}),seg);
+    if(c.kind==='custom'){const len=el('select',{id:'l-'+k,onchange:()=>edit(k)},el('option',{value:'1',textContent:'1 byte'}),el('option',{value:'2',textContent:'2 bytes'}));
+      r.append(el('div',{className:'pid'},el('label',{},'PID (hex) ',el('input',{type:'text',id:'p-'+k,maxLength:4,onchange:()=>edit(k)})),el('label',{},'Size ',len)))}
+    $('list').append(r)}}
+}
+function show(c){const i=document.querySelector(`input[name="m-${c.key}"][value="${c.mode}"]`);if(i)i.checked=true;if(c.mode==='off')$('v-'+c.key).textContent='';if(c.kind==='custom'){if(document.activeElement!==$('p-'+c.key))$('p-'+c.key).value=c.pid==='0000'?'':c.pid;$('l-'+c.key).value=c.len}}
+function change(k){const m=document.querySelector(`input[name="m-${k}"]:checked`).value,c=ch[k];say('');
+  if(c.kind!=='custom'){send(`set ${k} ${m}`);return}
+  const p=$('p-'+k).value.trim();
+  if(!/^[0-9a-f]{1,4}$/i.test(p)&&(m!=='off'||p)){say('Enter a PID in hex for '+c.name+' first, for example 12B0.',true);show(c);return}
+  send(`set ${k} ${m} ${p||'0'} ${$('l-'+k).value}`)}
+function edit(k){if($('p-'+k).value.trim())change(k)}
+$('connect').onclick=()=>open?dev.gatt.disconnect():connect();
+$('rec').onclick=()=>send(logging==='0'?'log start':'log stop');
+$('auto').onchange=()=>send('log auto '+($('auto').checked?'on':'off'));
+$('clear').onclick=()=>{if(confirm('Clear all logs on the bridge? This cannot be undone.'))send('logs clear')};
+if(WIFI){$('connect').hidden=true;wifi();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!open)wifi()})}
+else say('Press Connect and choose “C5 Bridge”. The first time, your device asks for the 6-digit PIN.');
+for(const b of['apply','cancel','defaults'])$(b).onclick=async()=>{say('');await send(b);if(b!=='apply')send('list')};
+$('scan').onclick=()=>{$('hits').textContent='';send(`scan ${$('s1').value.trim()} ${$('s2').value.trim()}`)};
+$('stop').onclick=()=>send('stop');
+</script>
+</body>
+</html>
